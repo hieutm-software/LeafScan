@@ -18,6 +18,7 @@ class LibraryProvider extends ChangeNotifier {
   String? _selectedFolderId;
   String _searchQuery = '';
   bool _isLoading = false;
+  int _refreshToken = 0;
 
   List<ScanFolder> get folders => _folders;
   List<ScanDocument> get documents => _documents;
@@ -26,26 +27,36 @@ class LibraryProvider extends ChangeNotifier {
   bool get isLoading => _isLoading;
 
   Future<void> loadAll() async {
+    final token = ++_refreshToken;
     _isLoading = true;
     notifyListeners();
     try {
-      _folders = await db.getFolders();
-      _documents = await db.getDocuments(
+      final folders = await db.getFolders();
+      final docs = await db.getDocuments(
         folderId: _selectedFolderId,
         query: _searchQuery,
       );
+      if (token != _refreshToken) return;
+      _folders = folders;
+      _documents = docs;
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      if (token == _refreshToken) {
+        _isLoading = false;
+        notifyListeners();
+      }
     }
   }
 
   Future<void> refreshDocuments() async {
-    _folders = await db.getFolders();
-    _documents = await db.getDocuments(
+    final token = ++_refreshToken;
+    final folders = await db.getFolders();
+    final docs = await db.getDocuments(
       folderId: _selectedFolderId,
       query: _searchQuery,
     );
+    if (token != _refreshToken) return;
+    _folders = folders;
+    _documents = docs;
     notifyListeners();
   }
 

@@ -64,13 +64,19 @@ class FileStorageService {
     final temp = await getTemporaryDirectory();
     final dir = Directory(p.join(temp.path, 'leafscan_exports'));
     if (!await dir.exists()) return;
-    final files = dir.listSync().whereType<File>().toList()
-      ..sort(
-        (a, b) => b.statSync().modified.compareTo(a.statSync().modified),
-      );
-    for (var i = keepLatest; i < files.length; i++) {
+    final entries = <(File, DateTime)>[];
+    await for (final entity in dir.list()) {
+      if (entity is File) {
+        try {
+          final stat = await entity.stat();
+          entries.add((entity, stat.modified));
+        } catch (_) {}
+      }
+    }
+    entries.sort((a, b) => b.$2.compareTo(a.$2));
+    for (var i = keepLatest; i < entries.length; i++) {
       try {
-        await files[i].delete();
+        await entries[i].$1.delete();
       } catch (_) {}
     }
   }
@@ -84,8 +90,9 @@ class FileStorageService {
         .replaceAll(RegExp(r'[\\/:*?"<>|]'), '_')
         .replaceAll(RegExp(r'\s+'), '_')
         .trim();
-    final baseName = sanitized.isEmpty ? 'LeafScan' : sanitized;
-    final stamp = DateFormat('yyyyMMdd_HHmmss').format(DateTime.now());
+    final rawBase = sanitized.isEmpty ? 'LeafScan' : sanitized;
+    final baseName = rawBase.length > 60 ? rawBase.substring(0, 60) : rawBase;
+    final stamp = DateFormat('yyyyMMdd_HHmmss_SSS').format(DateTime.now());
     return p.join(dir.path, '${baseName}_$stamp.pdf');
   }
 

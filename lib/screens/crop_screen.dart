@@ -64,6 +64,9 @@ class _CropScreenState extends State<CropScreen> {
   Future<void> _loadImageSize(String path) async {
     if (_loadedPath == path && _imageSize != null) return;
     _loadedPath = path;
+    if (mounted && _imageSize != null) {
+      setState(() => _imageSize = null);
+    }
     try {
       final bytes = await File(path).readAsBytes();
       final codec = await ui.instantiateImageCodec(bytes);
@@ -76,7 +79,13 @@ class _CropScreenState extends State<CropScreen> {
       }
       img.dispose();
       codec.dispose();
-    } catch (_) {}
+    } catch (e) {
+      if (mounted && _loadedPath == path) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Không thể đọc kích thước ảnh: $e')),
+        );
+      }
+    }
   }
 
   Rect _computeContainedRect(Size containerSize, Size imgSize, int rotationDeg) {
@@ -253,6 +262,13 @@ class _CropScreenState extends State<CropScreen> {
                           child: Image.file(
                             File(currentPath),
                             fit: BoxFit.fill,
+                            errorBuilder: (_, _, _) => const Center(
+                              child: Icon(
+                                Icons.broken_image_outlined,
+                                color: Colors.white54,
+                                size: 48,
+                              ),
+                            ),
                           ),
                         ),
                       ),

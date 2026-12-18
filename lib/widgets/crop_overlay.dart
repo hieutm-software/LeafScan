@@ -31,6 +31,9 @@ class _CropOverlayState extends State<CropOverlay> {
   }
 
   Point2D _toNormalized(Offset screenPos) {
+    if (widget.imageRect.width <= 0 || widget.imageRect.height <= 0) {
+      return const Point2D(0.5, 0.5);
+    }
     final nx = (screenPos.dx - widget.imageRect.left) / widget.imageRect.width;
     final ny = (screenPos.dy - widget.imageRect.top) / widget.imageRect.height;
     return Point2D(nx.clamp(0.0, 1.0), ny.clamp(0.0, 1.0));

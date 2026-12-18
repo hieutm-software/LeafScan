@@ -1,7 +1,7 @@
 name: camscan_app
 description: "LeafScan — Personal 100% offline Android document scanner powered by Flutter and OpenCV."
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.0.1+2
 
 environment:
   sdk: ^3.14.0

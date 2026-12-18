@@ -27,10 +27,13 @@ class CameraScreen extends StatefulWidget {
 class _CameraScreenState extends State<CameraScreen>
     with WidgetsBindingObserver {
   CameraController? _controller;
+  Future<void>? _disposeFuture;
+  int _lifecycleEpoch = 0;
   bool _isInitializing = true;
   bool _initInProgress = false;
   bool _isCapturing = false;
   bool _batchMode = false;
+  bool _permissionPermanentlyDenied = false;
   FlashMode _flashMode = FlashMode.off;
   String? _errorMessage;
   final ImagePicker _picker = ImagePicker();
@@ -44,6 +47,7 @@ class _CameraScreenState extends State<CameraScreen>
 
   @override
   void dispose() {
+    _lifecycleEpoch++;
     WidgetsBinding.instance.removeObserver(this);
     _controller?.dispose();
     super.dispose();
@@ -53,9 +57,12 @@ class _CameraScreenState extends State<CameraScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused) {
+      _lifecycleEpoch++;
       final controller = _controller;
       _controller = null;
-      controller?.dispose();
+      if (controller != null) {
+        _disposeFuture = controller.dispose();
+      }
     } else if (state == AppLifecycleState.resumed) {
       if (_controller == null && !_initInProgress) {
         _initCamera();
@@ -66,25 +73,36 @@ class _CameraScreenState extends State<CameraScreen>
   Future<void> _initCamera() async {
     if (_initInProgress) return;
     _initInProgress = true;
+    final epoch = ++_lifecycleEpoch;
     if (mounted) {
       setState(() {
         _isInitializing = true;
         _errorMessage = null;
+        _permissionPermanentlyDenied = false;
       });
     }
     try {
+      if (_disposeFuture != null) {
+        await _disposeFuture;
+        _disposeFuture = null;
+      }
+      if (!mounted || epoch != _lifecycleEpoch) return;
+
       final status = await Permission.camera.request();
-      if (!mounted) return;
+      if (!mounted || epoch != _lifecycleEpoch) return;
       if (!status.isGranted) {
         setState(() {
-          _errorMessage = 'Cần cấp quyền Camera để quét tài liệu.';
+          _permissionPermanentlyDenied = status.isPermanentlyDenied;
+          _errorMessage = status.isPermanentlyDenied
+              ? 'Quyền Camera đang bị tắt trong Cài đặt. Vui lòng cấp quyền để quét tài liệu.'
+              : 'Cần cấp quyền Camera để quét tài liệu.';
           _isInitializing = false;
         });
         return;
       }
 
       final cameras = await availableCameras();
-      if (!mounted) return;
+      if (!mounted || epoch != _lifecycleEpoch) return;
       if (cameras.isEmpty) {
         setState(() {
           _errorMessage = 'Không tìm thấy camera trên thiết bị.';
@@ -105,11 +123,15 @@ class _CameraScreenState extends State<CameraScreen>
         imageFormatGroup: ImageFormatGroup.jpeg,
       );
       await ctrl.initialize();
+      if (!mounted || epoch != _lifecycleEpoch) {
+        await ctrl.dispose();
+        return;
+      }
       try {
         await ctrl.setFlashMode(_flashMode);
       } catch (_) {}
 
-      if (!mounted) {
+      if (!mounted || epoch != _lifecycleEpoch) {
         await ctrl.dispose();
         return;
       }
@@ -118,7 +140,7 @@ class _CameraScreenState extends State<CameraScreen>
         _isInitializing = false;
       });
     } catch (e) {
-      if (mounted) {
+      if (mounted && epoch == _lifecycleEpoch) {
         setState(() {
           _errorMessage = 'Lỗi khởi tạo camera: $e';
           _isInitializing = false;
@@ -199,14 +221,22 @@ class _CameraScreenState extends State<CameraScreen>
   }
 
   Future<void> _pickGallery() async {
-    final images = await _picker.pickMultiImage();
-    if (images.isEmpty || !mounted) return;
-    final session = context.read<ScanSessionProvider>();
-    for (final img in images) {
-      await session.addImage(img.path);
+    try {
+      final images = await _picker.pickMultiImage();
+      if (images.isEmpty || !mounted) return;
+      final session = context.read<ScanSessionProvider>();
+      for (final img in images) {
+        await session.addImage(img.path);
+      }
+      if (!mounted) return;
+      await _proceedToCrop();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Không thể mở thư viện ảnh: $e')),
+        );
+      }
     }
-    if (!mounted) return;
-    await _proceedToCrop();
   }
 
   Future<void> _proceedToCrop() async {
@@ -235,9 +265,16 @@ class _CameraScreenState extends State<CameraScreen>
     final session = context.watch<ScanSessionProvider>();
     final draftCount = session.drafts.length;
 
-    return Theme(
-      data: AppTheme.darkScanner(),
-      child: Scaffold(
+    return PopScope(
+      canPop: draftCount == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          _handleClose();
+        }
+      },
+      child: Theme(
+        data: AppTheme.darkScanner(),
+        child: Scaffold(
         backgroundColor: Colors.black,
       body: SafeArea(
         child: Column(
@@ -301,8 +338,14 @@ class _CameraScreenState extends State<CameraScreen>
                                 ),
                                 const SizedBox(height: 16),
                                 FilledButton(
-                                  onPressed: _initCamera,
-                                  child: const Text('Thử lại'),
+                                  onPressed: _permissionPermanentlyDenied
+                                      ? openAppSettings
+                                      : _initCamera,
+                                  child: Text(
+                                    _permissionPermanentlyDenied
+                                        ? 'Mở Cài đặt'
+                                        : 'Thử lại',
+                                  ),
                                 ),
                               ],
                             ),
@@ -389,6 +432,7 @@ class _CameraScreenState extends State<CameraScreen>
             ),
           ],
         ),
+      ),
       ),
     ),
     );

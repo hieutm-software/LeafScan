@@ -1,6 +1,5 @@
 import 'dart:io';
 import 'dart:isolate';
-import 'dart:typed_data';
 
 import 'package:open_filex/open_filex.dart';
 import 'package:pdf/pdf.dart';
@@ -19,8 +18,9 @@ enum PdfPageMode {
 class PdfService {
   const PdfService();
 
-  static Future<Uint8List> _buildPdfBytes({
+  static Future<String> _buildAndWritePdf({
     required List<String> imagePaths,
+    required String outputPath,
     required String modeName,
     required String title,
   }) async {
@@ -71,7 +71,9 @@ class PdfService {
       throw StateError('Không có trang ảnh hợp lệ để xuất PDF.');
     }
 
-    return doc.save();
+    final pdfBytes = await doc.save();
+    await File(outputPath).writeAsBytes(pdfBytes, flush: true);
+    return outputPath;
   }
 
   Future<File> generatePdfFile({
@@ -83,16 +85,15 @@ class PdfService {
     final paths = List<String>.from(imagePaths);
     final modeName = mode.name;
 
-    final pdfBytes = await Isolate.run(
-      () => _buildPdfBytes(
+    final writtenPath = await Isolate.run(
+      () => _buildAndWritePdf(
         imagePaths: paths,
+        outputPath: outputPath,
         modeName: modeName,
         title: title,
       ),
     );
-    final outFile = File(outputPath);
-    await outFile.writeAsBytes(pdfBytes, flush: true);
-    return outFile;
+    return File(writtenPath);
   }
 
   Future<void> sharePdf(File pdfFile, {String? subject}) async {

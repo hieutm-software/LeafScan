@@ -1,5 +1,8 @@
 -dontwarn com.google.android.play.core.**
 -keep class io.flutter.** { *; }
+-keep class io.flutter.plugins.camerax.** { *; }
+-keep class io.flutter.plugins.imagepicker.** { *; }
+-keep class com.baseflow.permissionhandler.** { *; }
 -keep class com.tekartik.sqflite.** { *; }
 -keep class com.crazecoder.openfile.** { *; }
 -keep class dev.fluttercommunity.plus.share.** { *; }

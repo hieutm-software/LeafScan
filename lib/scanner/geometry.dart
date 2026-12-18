@@ -36,12 +36,16 @@ QuadCorners orderCorners(List<Point2D> points) {
     }
   }
 
-  return QuadCorners(
+  final result = QuadCorners(
     topLeft: sorted[tlIndex].clamped(),
     topRight: sorted[(tlIndex + 1) % 4].clamped(),
     bottomRight: sorted[(tlIndex + 2) % 4].clamped(),
     bottomLeft: sorted[(tlIndex + 3) % 4].clamped(),
   );
+  if (quadArea(result) < 1e-4) {
+    return QuadCorners.defaultQuad;
+  }
+  return result;
 }
 
 /// Computes target warped width and height preserving document aspect ratio.

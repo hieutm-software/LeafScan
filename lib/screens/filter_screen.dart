@@ -142,19 +142,21 @@ class _FilterScreenState extends State<FilterScreen> {
         actions: [
           if (drafts.length > 1)
             TextButton(
-              onPressed: () {
-                session.applyFilterToAll(
-                  current.filterType,
-                  keepPreviewIndex: _currentIndex,
-                );
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      'Đã áp dụng "${current.filterType.label}" cho tất cả ${drafts.length} trang',
-                    ),
-                  ),
-                );
-              },
+              onPressed: (_isRendering || session.isSaving)
+                  ? null
+                  : () {
+                      session.applyFilterToAll(
+                        current.filterType,
+                        keepPreviewIndex: _currentIndex,
+                      );
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            'Đã áp dụng "${current.filterType.label}" cho tất cả ${drafts.length} trang',
+                          ),
+                        ),
+                      );
+                    },
               child: const Text(
                 'Áp dụng tất cả',
                 style: TextStyle(color: AppTheme.teal),
@@ -177,6 +179,11 @@ class _FilterScreenState extends State<FilterScreen> {
                         File(current.previewPath!),
                         key: ValueKey(current.previewPath),
                         fit: BoxFit.contain,
+                        errorBuilder: (_, _, _) => const Icon(
+                          Icons.broken_image_outlined,
+                          color: Colors.white54,
+                          size: 48,
+                        ),
                       ),
                     ),
                   ),

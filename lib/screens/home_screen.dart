@@ -25,7 +25,7 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   final TextEditingController _searchController = TextEditingController();
   final ImagePicker _picker = ImagePicker();
-  bool _isExporting = false;
+  bool _isBusy = false;
 
   @override
   void initState() {
@@ -62,29 +62,44 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _importFromGallery() async {
-    final images = await _picker.pickMultiImage();
-    if (images.isEmpty || !mounted) return;
+    if (_isBusy) return;
+    try {
+      final images = await _picker.pickMultiImage();
+      if (images.isEmpty || !mounted) return;
 
-    final session = context.read<ScanSessionProvider>();
-    session.clear();
-    for (final img in images) {
-      await session.addImage(img.path);
-    }
-    if (!mounted) return;
+      setState(() => _isBusy = true);
+      final session = context.read<ScanSessionProvider>();
+      session.clear();
+      try {
+        for (final img in images) {
+          await session.addImage(img.path);
+        }
+      } finally {
+        if (mounted) setState(() => _isBusy = false);
+      }
+      if (!mounted) return;
 
-    final savedDocId = await Navigator.push<String>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => CropScreen.session(
-          targetFolderId: context.read<LibraryProvider>().selectedFolderId,
+      final savedDocId = await Navigator.push<String>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => CropScreen.session(
+            targetFolderId: context.read<LibraryProvider>().selectedFolderId,
+          ),
         ),
-      ),
-    );
-    if (!mounted) return;
-    if (savedDocId == null) session.clear();
-    await context.read<LibraryProvider>().refreshDocuments();
-    if (savedDocId != null && mounted) {
-      await _openDocument(savedDocId);
+      );
+      if (!mounted) return;
+      if (savedDocId == null) session.clear();
+      await context.read<LibraryProvider>().refreshDocuments();
+      if (savedDocId != null && mounted) {
+        await _openDocument(savedDocId);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isBusy = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Không thể nhập ảnh từ thư viện: $e')),
+        );
+      }
     }
   }
 
@@ -284,15 +299,22 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _quickExportPdf(ScanDocument doc) async {
-    if (_isExporting) return;
-    _isExporting = true;
+    if (_isBusy) return;
+    setState(() => _isBusy = true);
     final lib = context.read<LibraryProvider>();
     final pdfService = context.read<PdfService>();
     final storage = context.read<FileStorageService>();
 
     try {
       final pages = await lib.db.getPages(doc.id);
-      if (pages.isEmpty) return;
+      if (pages.isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Tài liệu chưa có trang nào để xuất PDF.')),
+          );
+        }
+        return;
+      }
       final outPath = await storage.exportPdfPath(doc.title);
       final file = await pdfService.generatePdfFile(
         title: doc.title,
@@ -307,7 +329,7 @@ class _HomeScreenState extends State<HomeScreen> {
         );
       }
     } finally {
-      _isExporting = false;
+      if (mounted) setState(() => _isBusy = false);
     }
   }
 
@@ -364,8 +386,10 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
       ),
-      body: Column(
+      body: Stack(
         children: [
+          Column(
+            children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
             child: TextField(
@@ -474,6 +498,15 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
       ),
+          if (_isBusy)
+            Container(
+              color: Colors.black45,
+              child: const Center(
+                child: CircularProgressIndicator(color: AppTheme.teal),
+              ),
+            ),
+        ],
+      ),
       floatingActionButton: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -546,6 +579,10 @@ class _DocumentCard extends StatelessWidget {
                           ),
                           fit: BoxFit.cover,
                           cacheWidth: 180,
+                          errorBuilder: (_, _, _) => Icon(
+                            Icons.broken_image_outlined,
+                            color: Colors.grey.shade500,
+                          ),
                         )
                       : Icon(
                           Icons.description_outlined,

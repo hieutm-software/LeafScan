@@ -94,25 +94,41 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
   }
 
   Future<void> _addPagesViaGallery() async {
-    final images = await _picker.pickMultiImage();
-    if (images.isEmpty || !mounted) return;
-    final session = context.read<ScanSessionProvider>();
-    session.clear();
-    for (final img in images) {
-      await session.addImage(img.path);
+    if (_isBusy) return;
+    try {
+      final images = await _picker.pickMultiImage();
+      if (images.isEmpty || !mounted) return;
+      setState(() => _isBusy = true);
+      final session = context.read<ScanSessionProvider>();
+      session.clear();
+      try {
+        for (final img in images) {
+          await session.addImage(img.path);
+        }
+      } finally {
+        if (mounted) setState(() => _isBusy = false);
+      }
+      if (!mounted) return;
+      final savedDocId = await Navigator.push<String>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => CropScreen.session(existingDocId: widget.documentId),
+        ),
+      );
+      if (savedDocId == null) session.clear();
+      if (mounted) await _load();
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isBusy = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Không thể nhập ảnh từ thư viện: $e')),
+        );
+      }
     }
-    if (!mounted) return;
-    final savedDocId = await Navigator.push<String>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => CropScreen.session(existingDocId: widget.documentId),
-      ),
-    );
-    if (savedDocId == null) session.clear();
-    if (mounted) await _load();
   }
 
   Future<void> _reprocessPage(ScanPage updatedPage) async {
+    if (_isBusy) return;
     setState(() => _isBusy = true);
     try {
       await ScannerIsolate.processPage(
@@ -329,7 +345,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
   }
 
   Future<void> _exportPdf(PdfPageMode mode, {required String action}) async {
-    if (_doc == null || _pages.isEmpty) return;
+    if (_isBusy || _doc == null || _pages.isEmpty) return;
     setState(() => _isBusy = true);
     try {
       final storage = context.read<FileStorageService>();
@@ -361,10 +377,12 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return PopScope(
+      canPop: !_isBusy,
+      child: Scaffold(
       appBar: AppBar(
         title: GestureDetector(
-          onTap: _renameDocument,
+          onTap: _isBusy ? null : _renameDocument,
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -383,7 +401,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
           IconButton(
             tooltip: 'Xuất PDF',
             icon: const Icon(Icons.picture_as_pdf_rounded),
-            onPressed: _pages.isEmpty ? null : _showExportSheet,
+            onPressed: (_isBusy || _pages.isEmpty) ? null : _showExportSheet,
           ),
         ],
       ),
@@ -436,6 +454,14 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                                   File(page.processedPath),
                                   key: ValueKey('${page.id}_$_imageVersion'),
                                   fit: BoxFit.contain,
+                                  errorBuilder: (_, _, _) => const Padding(
+                                    padding: EdgeInsets.all(24),
+                                    child: Icon(
+                                      Icons.broken_image_outlined,
+                                      size: 40,
+                                      color: Colors.grey,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
@@ -501,13 +527,13 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
             children: [
               IconButton.outlined(
                 tooltip: 'Thêm ảnh từ thư viện',
-                onPressed: _addPagesViaGallery,
+                onPressed: _isBusy ? null : _addPagesViaGallery,
                 icon: const Icon(Icons.photo_library_outlined),
               ),
               const SizedBox(width: 8),
               Expanded(
                 child: OutlinedButton.icon(
-                  onPressed: _addPagesViaCamera,
+                  onPressed: _isBusy ? null : _addPagesViaCamera,
                   icon: const Icon(Icons.add_a_photo_outlined, size: 18),
                   label: const Text('Chụp thêm'),
                 ),
@@ -519,7 +545,8 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                     backgroundColor: AppTheme.teal,
                     foregroundColor: AppTheme.navy,
                   ),
-                  onPressed: _pages.isEmpty ? null : _showExportSheet,
+                  onPressed:
+                      (_isBusy || _pages.isEmpty) ? null : _showExportSheet,
                   icon: const Icon(Icons.picture_as_pdf_rounded, size: 18),
                   label: const Text(
                     'Xuất PDF',
@@ -531,6 +558,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
           ),
         ),
       ),
+    ),
     );
   }
 }

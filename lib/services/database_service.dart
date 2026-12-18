@@ -9,16 +9,24 @@ class DatabaseService {
 
   Database? _db;
   Future<Database>? _openingFuture;
+  bool _closing = false;
 
   Future<Database> get database async {
     if (_db != null && _db!.isOpen) return _db!;
-    _openingFuture ??= _open();
+    _closing = false;
+    final opening = _openingFuture ??= _open();
     try {
-      _db = await _openingFuture!;
-      return _db!;
-    } catch (_) {
-      _openingFuture = null;
-      rethrow;
+      final opened = await opening;
+      if (_closing) {
+        await opened.close();
+        throw StateError('DatabaseService is closing');
+      }
+      _db = opened;
+      return opened;
+    } finally {
+      if (identical(_openingFuture, opening)) {
+        _openingFuture = null;
+      }
     }
   }
 
@@ -29,7 +37,7 @@ class DatabaseService {
       version: 1,
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
-        await db.execute('PRAGMA journal_mode = WAL');
+        await db.rawQuery('PRAGMA journal_mode = WAL');
         await db.execute('PRAGMA synchronous = NORMAL');
       },
       onCreate: (db, version) async {
@@ -74,8 +82,18 @@ class DatabaseService {
   }
 
   Future<void> close() async {
+    _closing = true;
+    final opening = _openingFuture;
     _openingFuture = null;
-    await _db?.close();
+    if (opening != null) {
+      try {
+        final db = await opening;
+        if (db.isOpen) await db.close();
+      } catch (_) {}
+    }
+    if (_db != null && _db!.isOpen) {
+      await _db!.close();
+    }
     _db = null;
   }
 
@@ -139,8 +157,15 @@ class DatabaseService {
       args.add(folderId);
     }
     if (query != null && query.trim().isNotEmpty) {
-      whereClauses.add('(d.title LIKE ? OR IFNULL(f.name, \'\') LIKE ?)');
-      final pattern = '%${query.trim()}%';
+      whereClauses.add(
+        "(d.title LIKE ? ESCAPE '\\' OR IFNULL(f.name, '') LIKE ? ESCAPE '\\')",
+      );
+      final escaped = query
+          .trim()
+          .replaceAll('\\', '\\\\')
+          .replaceAll('%', '\\%')
+          .replaceAll('_', '\\_');
+      final pattern = '%$escaped%';
       args.add(pattern);
       args.add(pattern);
     }
@@ -240,6 +265,38 @@ class DatabaseService {
       orderBy: 'page_index ASC',
     );
     return rows.map(ScanPage.fromMap).toList();
+  }
+
+  Future<void> savePagesAtomic({
+    required String documentId,
+    required List<ScanPage> pages,
+    String? newDocumentTitle,
+    String? folderId,
+  }) async {
+    final db = await database;
+    final now = DateTime.now();
+    await db.transaction((txn) async {
+      if (newDocumentTitle != null) {
+        final doc = ScanDocument(
+          id: documentId,
+          folderId: folderId,
+          title: newDocumentTitle.trim(),
+          createdAt: now,
+          updatedAt: now,
+        );
+        await txn.insert('documents', doc.toMap());
+      } else {
+        await txn.update(
+          'documents',
+          {'updated_at': now.millisecondsSinceEpoch},
+          where: 'id = ?',
+          whereArgs: [documentId],
+        );
+      }
+      for (final page in pages) {
+        await txn.insert('pages', page.toMap());
+      }
+    });
   }
 
   Future<void> addPage(ScanPage page) async {

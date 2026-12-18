@@ -115,7 +115,8 @@ class ScanSessionProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<String> renderDraftPreview(int index) async {
+  Future<String?> renderDraftPreview(int index) async {
+    if (index < 0 || index >= _drafts.length) return null;
     final draft = _drafts[index];
     final previousPreview = draft.previewPath;
     final suffix =
@@ -143,38 +144,35 @@ class ScanSessionProvider extends ChangeNotifier {
     String? title,
     String? folderId,
   }) async {
+    if (_isSaving) {
+      throw StateError('Đang lưu tài liệu, vui lòng chờ.');
+    }
     if (_drafts.isEmpty) {
       throw StateError('Chưa có trang nào để lưu.');
     }
 
     _isSaving = true;
     notifyListeners();
-    try {
-      String docId;
-      int startIndex = 0;
 
-      if (existingDocId != null) {
-        docId = existingDocId;
+    final isNewDoc = existingDocId == null;
+    final docId = existingDocId ?? _uuid.v4();
+    final createdFiles = <String>[];
+
+    try {
+      int startIndex = 0;
+      if (!isNewDoc) {
         final existingPages = await db.getPages(docId);
         startIndex = existingPages.length;
-      } else {
-        final defaultTitle =
-            'Scan ${DateFormat('dd-MM-yyyy HH:mm').format(DateTime.now())}';
-        final doc = await db.createDocument(
-          title: (title != null && title.trim().isNotEmpty)
-              ? title.trim()
-              : defaultTitle,
-          folderId: folderId,
-        );
-        docId = doc.id;
       }
 
+      final pagesToInsert = <ScanPage>[];
       for (var i = 0; i < _drafts.length; i++) {
         final draft = _drafts[i];
         final pageId = _uuid.v4();
         final rawPath = await storage.copyToRaw(draft.sourcePath, docId, pageId);
-        final procPath = await storage.processedPathFor(docId, pageId);
+        createdFiles.add(rawPath);
 
+        final procPath = await storage.processedPathFor(docId, pageId);
         await ScannerIsolate.processPage(
           rawPath: rawPath,
           outputPath: procPath,
@@ -182,24 +180,47 @@ class ScanSessionProvider extends ChangeNotifier {
           filter: draft.filterType,
           rotationDeg: draft.rotationDeg,
         );
+        createdFiles.add(procPath);
 
-        final page = ScanPage(
-          id: pageId,
-          documentId: docId,
-          pageIndex: startIndex + i,
-          rawPath: rawPath,
-          processedPath: procPath,
-          corners: draft.corners,
-          filterType: draft.filterType,
-          rotationDeg: draft.rotationDeg,
-          createdAt: DateTime.now(),
+        pagesToInsert.add(
+          ScanPage(
+            id: pageId,
+            documentId: docId,
+            pageIndex: startIndex + i,
+            rawPath: rawPath,
+            processedPath: procPath,
+            corners: draft.corners,
+            filterType: draft.filterType,
+            rotationDeg: draft.rotationDeg,
+            createdAt: DateTime.now(),
+          ),
         );
-        await db.addPage(page);
       }
+
+      final resolvedTitle = isNewDoc
+          ? ((title != null && title.trim().isNotEmpty)
+              ? title.trim()
+              : 'Scan ${DateFormat('dd-MM-yyyy HH:mm').format(DateTime.now())}')
+          : null;
+
+      await db.savePagesAtomic(
+        documentId: docId,
+        pages: pagesToInsert,
+        newDocumentTitle: resolvedTitle,
+        folderId: folderId,
+      );
 
       _drafts.clear();
       await storage.clearTempPreviews();
       return docId;
+    } catch (_) {
+      for (final filePath in createdFiles) {
+        await storage.deleteFileIfExists(filePath);
+      }
+      if (isNewDoc) {
+        await storage.deleteDocumentDirectory(docId);
+      }
+      rethrow;
     } finally {
       _isSaving = false;
       notifyListeners();
