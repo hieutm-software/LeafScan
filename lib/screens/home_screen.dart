@@ -378,13 +378,6 @@ class _HomeScreenState extends State<HomeScreen> {
             const Text('LeafScan', style: TextStyle(fontWeight: FontWeight.w700)),
           ],
         ),
-        actions: [
-          IconButton(
-            tooltip: 'Tạo thư mục',
-            icon: const Icon(Icons.create_new_folder_outlined),
-            onPressed: _showCreateFolderDialog,
-          ),
-        ],
       ),
       body: Stack(
         children: [
@@ -439,8 +432,20 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ),
                 ActionChip(
-                  avatar: const Icon(Icons.add, size: 18),
-                  label: const Text('Thư mục'),
+                  avatar: const Icon(
+                    Icons.create_new_folder_outlined,
+                    size: 18,
+                    color: AppTheme.navy,
+                  ),
+                  label: const Text(
+                    'Thư mục',
+                    style: TextStyle(
+                      color: AppTheme.navy,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  backgroundColor: Colors.white,
+                  side: BorderSide(color: Colors.grey.shade300),
                   onPressed: _showCreateFolderDialog,
                 ),
               ],
