@@ -35,11 +35,13 @@ class AppTheme {
         backgroundColor: Colors.white,
         selectedColor: navy,
         disabledColor: Colors.grey.shade200,
-        labelStyle: const TextStyle(color: navy, fontWeight: FontWeight.w500),
-        secondaryLabelStyle: const TextStyle(
-          color: Colors.white,
-          fontWeight: FontWeight.w600,
-        ),
+        labelStyle: WidgetStateTextStyle.resolveWith((states) {
+          final isSelected = states.contains(WidgetState.selected);
+          return TextStyle(
+            color: isSelected ? Colors.white : navy,
+            fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+          );
+        }),
         checkmarkColor: Colors.white,
         side: BorderSide(color: Colors.grey.shade300),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
