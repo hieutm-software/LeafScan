@@ -1,72 +1,48 @@
-# LeafScan
+<div align="center">
+  <img src="assets/icon/leafscan_icon.png" alt="LeafScan Logo" width="88" height="88" />
+  <h1>LeafScan</h1>
+  <p><strong>100% Offline Android Document Scanner Powered by Flutter &amp; OpenCV</strong></p>
+  <p><strong>English</strong> · <a href="./README.vi.md">Tiếng Việt</a></p>
 
-Ứng dụng quét tài liệu Android **100% offline**, mã nguồn mở, xây dựng bằng **Flutter** và **OpenCV (`opencv_dart`)**. Không quảng cáo, không watermark, không thu thập dữ liệu, không phụ thuộc Google Play Services.
-
----
-
-## Tính năng chính
-
-- **Quét & nắn phẳng tài liệu hoàn toàn offline (OpenCV 4.13 / `dart:ffi`):**
-  - Tự động nhận diện 4 góc đa tầng (**Canny + CLAHE + Otsu**, kiểm tra đa giác lồi).
-  - Kéo chỉnh tay 4 góc trực quan, chọn **Toàn ảnh**, **Tự động bắt lại**, **Xoay 90°** (tự động đồng bộ tọa độ góc cắt).
-  - Nắn phẳng dưới mức pixel (`getPerspectiveTransform2f` + `INTER_CUBIC` + `BORDER_REPLICATE`), chạy trên background `Isolate` giữ UI mượt.
-- **5 chế độ lọc tài liệu & chỉnh sửa không phá hủy:**
-  - `Gốc` · `Tài liệu màu` (nền trắng phẳng, giữ màu mực & dấu đỏ) · `Văn bản` (phẳng sắc nét kiểu PDF) · `Xám` · `Trắng đen` (nhị phân adaptive).
-  - Luôn giữ ảnh gốc để cắt lại, xoay hoặc đổi bộ lọc bất cứ lúc nào mà không suy giảm chất lượng.
-- **Chụp đơn / Hàng loạt (Batch) & Nhập thư viện:**
-  - Hỗ trợ chụp nhiều trang liên tiếp, bật/tắt Flash (`Tắt / Tự động / Đèn pin`), nhập nhiều ảnh từ thư viện, kéo-thả sắp xếp lại thứ tự trang và chạm phóng to `1x–4x`.
-- **Quản lý thư viện cục bộ (SQLite WAL):**
-  - Tạo / đổi tên / xóa thư mục (xóa thư mục vẫn giữ nguyên tài liệu), di chuyển tài liệu giữa các thư mục, đổi tên và tìm kiếm tức thì.
-- **Xuất & chia sẻ PDF:**
-  - Tạo file PDF nhiều trang trực tiếp trên background `Isolate` với 2 chế độ **Khổ A4 chuẩn** hoặc **Vừa khít ảnh**.
-  - Hỗ trợ **Chia sẻ PDF**, **Xem / Lưu PDF** tích hợp và **Mở bằng ứng dụng PDF khác**.
+  <p>
+    <a href="https://github.com/hieutm-software/LeafScan/releases/latest">
+      <img src="https://img.shields.io/badge/Android-Download_APK-00C896?style=for-the-badge&logo=android&logoColor=white" alt="Download Android APK" />
+    </a>
+    <img src="https://img.shields.io/badge/Flutter-3.50+-02569B?style=for-the-badge&logo=flutter&logoColor=white" alt="Flutter" />
+    <img src="https://img.shields.io/badge/Engine-OpenCV_Offline-0B1F33?style=for-the-badge&logoColor=white" alt="OpenCV Offline" />
+    <a href="./LICENSE">
+      <img src="https://img.shields.io/badge/License-MIT-F59E0B?style=for-the-badge" alt="MIT License" />
+    </a>
+  </p>
+  <sub>Click the button above to download the latest Android APK directly from GitHub Releases.</sub>
+</div>
 
 ---
 
-## Bảo mật & Quyền riêng tư
+## Key Features
 
-- **Khóa mạng tuyệt đối ở bản Release:** `INTERNET` và `ACCESS_NETWORK_STATE` bị loại bỏ bằng `tools:node="remove"` trong `android/app/src/release/AndroidManifest.xml`.
-- **Nguyên tắc quyền tối thiểu:** Chỉ giữ duy nhất quyền `CAMERA`; gỡ toàn bộ `RECORD_AUDIO`, `READ/WRITE_EXTERNAL_STORAGE`, `READ_MEDIA_*` từ plugin.
-- **Chặn sao lưu ngầm lên Cloud / D2D:** Cấu hình `allowBackup="false"`, `fullBackupContent="false"`, `usesCleartextTraffic="false"` và `data_extraction_rules.xml` chặn cả `cloud-backup` lẫn `device-transfer` (Android 12+).
-- **Lưu trữ an toàn cục bộ:** SQLite bật `WAL` + `foreign_keys = ON` và ghi tài liệu nguyên tử theo transaction.
+- **Offline Auto-Crop & Perspective Warp** — Multi-pass OpenCV corner detection (`Canny + CLAHE + Otsu`) and sub-pixel dewarping running on background isolates with zero Google Play Services dependency.
+- **5 Non-Destructive Document Filters** — `Original`, `Magic Color` (flat white paper while preserving colored ink & red stamps), `Document` (crisp PDF-like text), `Grayscale`, and `Black & White`; re-crop, rotate 90°, or switch filters anytime.
+- **Single, Batch & Gallery Scanning** — Capture multi-page documents in one session, import multiple images from gallery, drag-and-drop page reordering, and tap-to-zoom (`1x–4x`).
+- **Local Folder & Library Manager** — Offline SQLite (`WAL` mode) folders, rename, move across folders, and instant search.
+- **Fast PDF Export & Strict Privacy** — Background-isolate multi-page PDF (`A4` or `Fit to image`) with Share / Preview / Open. Release APK strips `INTERNET`, `RECORD_AUDIO`, and storage permissions, and disables Cloud Backup & Device-to-Device transfer.
 
----
+## Tech Stack
 
-## Công nghệ sử dụng
+`Flutter (Dart)` · `OpenCV (opencv_dart / dartcv4)` · `SQLite (sqflite)` · `CameraX` · `pdf / printing` · `Provider` · `Material 3`
 
-- **Framework:** Flutter `3.50+` / Dart `3.14+` (`material_ui`, `provider`)
-- **Xử lý ảnh:** `opencv_dart` (`dartcv4`, chỉ đóng gói module `core`, `imgproc`, `imgcodecs`)
-- **Camera & Thư viện:** `camera`, `camera_android_camerax`, `image_picker`, `permission_handler`
-- **Lưu trữ & PDF:** `sqflite`, `path_provider`, `pdf`, `printing`, `share_plus`, `open_filex`
+## Build
 
----
-
-## Cài đặt & Build từ mã nguồn
-
-### Yêu cầu
-- Flutter SDK `>= 3.50.0` (Dart `>= 3.14.0`)
-- Android SDK (`minSdk 24`, `compileSdk 36`, JDK 17)
-
-### Lệnh cơ bản
 ```bash
-git clone https://github.com/hieutm-software/LeafScan.git
-cd LeafScan
 flutter pub get
 flutter analyze
-```
-
-### Build bản Release APK (tách ABI, đã bật R8)
-```bash
 flutter build apk --release --split-per-abi
 ```
-File APK đầu ra nằm tại `build/app/outputs/flutter-apk/` (`app-arm64-v8a-release.apk` dành cho đa số thiết bị Android hiện đại).
 
-> **Ký Release riêng (tùy chọn):** Tạo file `android/key.properties` trỏ tới keystore `.jks` của bạn (cả hai đều đã được bỏ qua trong `android/.gitignore`). Nếu không có `key.properties`, Gradle sẽ tự dùng debug key để bạn dễ build thử.
+<sub>Release APK output: `build/app/outputs/flutter-apk/leafscan-v1.0.1.apk` (`arm64-v8a`, R8 enabled).</sub>
 
----
+## License & Attribution
 
-## Giấy phép & Bản quyền (License)
+Licensed under the **[MIT License](./LICENSE)** — Copyright © 2026 **hieutm-software**.
 
-Dự án được phát hành theo giấy phép **MIT License** — xem chi tiết tại file [LICENSE](LICENSE).
-
-Bạn được toàn quyền **clone, fork, chỉnh sửa, phân phối và sử dụng** cho mục đích cá nhân hoặc thương mại, **với điều kiện giữ nguyên thông báo bản quyền (`Copyright (c) 2026 hieutm-software`) và tệp `LICENSE`** trong mã nguồn/sản phẩm phái sinh.
+You are free to **fork, clone, modify, and redistribute** this project for personal or commercial use, provided that you **keep the original copyright notice and `LICENSE` file**.
