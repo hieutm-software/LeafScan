@@ -2,7 +2,8 @@ import 'dart:convert';
 
 enum FilterType {
   original('Gốc'),
-  magicColor('Magic Color'),
+  magicColor('Tài liệu màu'),
+  document('Văn bản'),
   grayscale('Xám'),
   blackAndWhite('Trắng đen');
 
@@ -84,6 +85,16 @@ class QuadCorners {
       topRight: (topRight ?? this.topRight).clamped(),
       bottomRight: (bottomRight ?? this.bottomRight).clamped(),
       bottomLeft: (bottomLeft ?? this.bottomLeft).clamped(),
+    );
+  }
+
+  QuadCorners rotate90Clockwise() {
+    Point2D rot(Point2D p) => Point2D(1.0 - p.y, p.x).clamped();
+    return QuadCorners(
+      topLeft: rot(bottomLeft),
+      topRight: rot(topLeft),
+      bottomRight: rot(topRight),
+      bottomLeft: rot(bottomRight),
     );
   }
 

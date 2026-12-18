@@ -28,6 +28,7 @@ class _CameraScreenState extends State<CameraScreen>
     with WidgetsBindingObserver {
   CameraController? _controller;
   bool _isInitializing = true;
+  bool _initInProgress = false;
   bool _isCapturing = false;
   bool _batchMode = false;
   FlashMode _flashMode = FlashMode.off;
@@ -50,23 +51,30 @@ class _CameraScreenState extends State<CameraScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final controller = _controller;
-    if (controller == null || !controller.value.isInitialized) return;
-    if (state == AppLifecycleState.inactive) {
-      controller.dispose();
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused) {
+      final controller = _controller;
       _controller = null;
+      controller?.dispose();
     } else if (state == AppLifecycleState.resumed) {
-      _initCamera();
+      if (_controller == null && !_initInProgress) {
+        _initCamera();
+      }
     }
   }
 
   Future<void> _initCamera() async {
-    setState(() {
-      _isInitializing = true;
-      _errorMessage = null;
-    });
+    if (_initInProgress) return;
+    _initInProgress = true;
+    if (mounted) {
+      setState(() {
+        _isInitializing = true;
+        _errorMessage = null;
+      });
+    }
     try {
       final status = await Permission.camera.request();
+      if (!mounted) return;
       if (!status.isGranted) {
         setState(() {
           _errorMessage = 'Cần cấp quyền Camera để quét tài liệu.';
@@ -76,6 +84,7 @@ class _CameraScreenState extends State<CameraScreen>
       }
 
       final cameras = await availableCameras();
+      if (!mounted) return;
       if (cameras.isEmpty) {
         setState(() {
           _errorMessage = 'Không tìm thấy camera trên thiết bị.';
@@ -96,7 +105,9 @@ class _CameraScreenState extends State<CameraScreen>
         imageFormatGroup: ImageFormatGroup.jpeg,
       );
       await ctrl.initialize();
-      await ctrl.setFlashMode(_flashMode);
+      try {
+        await ctrl.setFlashMode(_flashMode);
+      } catch (_) {}
 
       if (!mounted) {
         await ctrl.dispose();
@@ -113,6 +124,37 @@ class _CameraScreenState extends State<CameraScreen>
           _isInitializing = false;
         });
       }
+    } finally {
+      _initInProgress = false;
+    }
+  }
+
+  Future<void> _handleClose() async {
+    final draftCount = context.read<ScanSessionProvider>().drafts.length;
+    if (draftCount == 0) {
+      Navigator.pop(context);
+      return;
+    }
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Hủy phiên chụp?'),
+        content: Text('Bạn đang có $draftCount trang chưa lưu. Hủy bỏ toàn bộ?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Tiếp tục'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Hủy bỏ'),
+          ),
+        ],
+      ),
+    );
+    if (discard == true && mounted) {
+      Navigator.pop(context);
     }
   }
 
@@ -193,19 +235,20 @@ class _CameraScreenState extends State<CameraScreen>
     final session = context.watch<ScanSessionProvider>();
     final draftCount = session.drafts.length;
 
-    return Scaffold(
-      backgroundColor: Colors.black,
+    return Theme(
+      data: AppTheme.darkScanner(),
+      child: Scaffold(
+        backgroundColor: Colors.black,
       body: SafeArea(
         child: Column(
           children: [
-            // Top bar
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               child: Row(
                 children: [
                   IconButton(
                     icon: const Icon(Icons.close, color: Colors.white),
-                    onPressed: () => Navigator.pop(context),
+                    onPressed: _handleClose,
                   ),
                   const Spacer(),
                   SegmentedButton<bool>(
@@ -225,7 +268,10 @@ class _CameraScreenState extends State<CameraScreen>
                       backgroundColor: WidgetStateProperty.resolveWith(
                         (s) => s.contains(WidgetState.selected)
                             ? AppTheme.teal
-                            : Colors.white12,
+                            : AppTheme.darkChipBg,
+                      ),
+                      side: WidgetStateProperty.all(
+                        const BorderSide(color: AppTheme.darkChipBorder),
                       ),
                     ),
                   ),
@@ -238,7 +284,6 @@ class _CameraScreenState extends State<CameraScreen>
               ),
             ),
 
-            // Camera preview
             Expanded(
               child: Center(
                 child: _isInitializing
@@ -271,7 +316,6 @@ class _CameraScreenState extends State<CameraScreen>
               ),
             ),
 
-            // Bottom shutter controls
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
               child: Row(
@@ -346,6 +390,7 @@ class _CameraScreenState extends State<CameraScreen>
           ],
         ),
       ),
+    ),
     );
   }
 }

@@ -101,30 +101,52 @@ class _FilterScreenState extends State<FilterScreen> {
 
     final current = drafts[_currentIndex];
 
-    return Scaffold(
-      backgroundColor: Colors.black,
-      appBar: AppBar(
+    return Theme(
+      data: AppTheme.darkScanner(),
+      child: Scaffold(
         backgroundColor: Colors.black,
-        foregroundColor: Colors.white,
-        title: widget.existingDocId == null
-            ? TextField(
-                controller: _titleController,
-                style: const TextStyle(color: Colors.white, fontSize: 16),
-                decoration: const InputDecoration(
-                  isDense: true,
-                  filled: false,
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  hintText: 'Tên tài liệu...',
-                  hintStyle: TextStyle(color: Colors.white54),
-                ),
-              )
-            : Text('Bộ lọc (${_currentIndex + 1}/${drafts.length})'),
+        appBar: AppBar(
+          backgroundColor: Colors.black,
+          foregroundColor: Colors.white,
+          title: widget.existingDocId == null
+              ? Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _titleController,
+                        cursorColor: AppTheme.teal,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        decoration: const InputDecoration(
+                          isDense: true,
+                          filled: false,
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          hintText: 'Tên tài liệu...',
+                          hintStyle: TextStyle(color: Colors.white54),
+                        ),
+                      ),
+                    ),
+                    const Icon(
+                      Icons.edit_outlined,
+                      size: 16,
+                      color: Colors.white54,
+                    ),
+                  ],
+                )
+              : Text('Bộ lọc (${_currentIndex + 1}/${drafts.length})'),
         actions: [
           if (drafts.length > 1)
             TextButton(
               onPressed: () {
-                session.applyFilterToAll(current.filterType);
+                session.applyFilterToAll(
+                  current.filterType,
+                  keepPreviewIndex: _currentIndex,
+                );
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
                     content: Text(
@@ -214,35 +236,31 @@ class _FilterScreenState extends State<FilterScreen> {
           SafeArea(
             top: false,
             child: Container(
-              color: const Color(0xFF14181F),
+              color: AppTheme.darkSurface,
               padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        for (final f in FilterType.values)
-                          Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: ChoiceChip(
-                              label: Text(f.label),
-                              selected: current.filterType == f,
-                              selectedColor: AppTheme.teal,
-                              labelStyle: TextStyle(
-                                color: current.filterType == f
-                                    ? AppTheme.navy
-                                    : Colors.white,
-                                fontWeight: FontWeight.w600,
-                              ),
-                              backgroundColor: Colors.white12,
-                              onSelected: _isRendering
-                                  ? null
-                                  : (_) => _selectFilter(f),
-                            ),
-                          ),
-                      ],
+                  SizedBox(
+                    height: 44,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      itemCount: FilterType.values.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: 8),
+                      itemBuilder: (_, i) {
+                        final f = FilterType.values[i];
+                        final isSelected = current.filterType == f;
+                        return _FilterOptionPill(
+                          filter: f,
+                          selected: isSelected,
+                          onTap: () {
+                            if (!_isRendering && !session.isSaving) {
+                              _selectFilter(f);
+                            }
+                          },
+                        );
+                      },
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -268,6 +286,65 @@ class _FilterScreenState extends State<FilterScreen> {
             ),
           ),
         ],
+      ),
+    ),
+    );
+  }
+}
+
+class _FilterOptionPill extends StatelessWidget {
+  const _FilterOptionPill({
+    required this.filter,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final FilterType filter;
+  final bool selected;
+  final VoidCallback onTap;
+
+  IconData get _icon => switch (filter) {
+        FilterType.original => Icons.image_outlined,
+        FilterType.magicColor => Icons.auto_awesome_outlined,
+        FilterType.document => Icons.article_outlined,
+        FilterType.grayscale => Icons.contrast_outlined,
+        FilterType.blackAndWhite => Icons.filter_b_and_w_outlined,
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = selected ? AppTheme.teal : AppTheme.darkChipBg;
+    final fg = selected ? AppTheme.navy : Colors.white;
+    final border = selected ? AppTheme.teal : AppTheme.darkChipBorder;
+
+    return Material(
+      color: bg,
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: border, width: 1.2),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(selected ? Icons.check_rounded : _icon, size: 17, color: fg),
+              const SizedBox(width: 6),
+              Text(
+                filter.label,
+                style: TextStyle(
+                  color: fg,
+                  fontSize: 13,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

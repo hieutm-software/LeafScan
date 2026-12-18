@@ -39,7 +39,6 @@ class _CropScreenState extends State<CropScreen> {
   String? _loadedPath;
   bool _isBusy = false;
 
-  // Local state when editing an existing saved ScanPage
   late QuadCorners _editCorners;
   late int _editRotation;
 
@@ -70,7 +69,7 @@ class _CropScreenState extends State<CropScreen> {
       final codec = await ui.instantiateImageCodec(bytes);
       final frame = await codec.getNextFrame();
       final img = frame.image;
-      if (mounted) {
+      if (mounted && _loadedPath == path) {
         setState(() {
           _imageSize = Size(img.width.toDouble(), img.height.toDouble());
         });
@@ -96,10 +95,13 @@ class _CropScreenState extends State<CropScreen> {
     return Rect.fromLTWH(left, top, w, h);
   }
 
-  Future<void> _autoDetect(String path) async {
+  Future<void> _autoDetect(String path, int rotationDeg) async {
     setState(() => _isBusy = true);
     try {
-      final detected = await ScannerIsolate.detectCorners(path);
+      final detected = await ScannerIsolate.detectCorners(
+        path,
+        rotationDeg: rotationDeg,
+      );
       if (!mounted) return;
       if (_isEditMode) {
         setState(() => _editCorners = detected);
@@ -171,8 +173,10 @@ class _CropScreenState extends State<CropScreen> {
       });
     }
 
-    return Scaffold(
-      backgroundColor: Colors.black,
+    return Theme(
+      data: AppTheme.darkScanner(),
+      child: Scaffold(
+        backgroundColor: Colors.black,
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
@@ -186,10 +190,34 @@ class _CropScreenState extends State<CropScreen> {
             IconButton(
               tooltip: 'Xóa trang này',
               icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
-              onPressed: () {
-                session!.removeDraft(_currentIndex);
-                if (_currentIndex > 0) {
-                  setState(() => _currentIndex--);
+              onPressed: () async {
+                final ok = await showDialog<bool>(
+                  context: context,
+                  builder: (ctx) => AlertDialog(
+                    title: const Text('Xóa trang này?'),
+                    content: Text(
+                      'Xóa trang ${_currentIndex + 1} khỏi phiên chụp hiện tại?',
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(ctx, false),
+                        child: const Text('Hủy'),
+                      ),
+                      FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: Colors.red,
+                        ),
+                        onPressed: () => Navigator.pop(ctx, true),
+                        child: const Text('Xóa'),
+                      ),
+                    ],
+                  ),
+                );
+                if (ok == true && mounted) {
+                  session!.removeDraft(_currentIndex);
+                  if (_currentIndex > 0) {
+                    setState(() => _currentIndex--);
+                  }
                 }
               },
             ),
@@ -251,7 +279,6 @@ class _CropScreenState extends State<CropScreen> {
             ),
           ),
 
-          // Page navigation bar in batch mode
           if (!_isEditMode && drafts.length > 1)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
@@ -278,11 +305,10 @@ class _CropScreenState extends State<CropScreen> {
               ),
             ),
 
-          // Bottom action bar
           SafeArea(
             top: false,
             child: Container(
-              color: const Color(0xFF14181F),
+              color: AppTheme.darkSurface,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -290,7 +316,7 @@ class _CropScreenState extends State<CropScreen> {
                   _ToolButton(
                     icon: Icons.auto_fix_high_rounded,
                     label: 'Tự động',
-                    onTap: () => _autoDetect(currentPath),
+                    onTap: () => _autoDetect(currentPath, currentRotation),
                   ),
                   _ToolButton(
                     icon: Icons.crop_free_rounded,
@@ -313,6 +339,7 @@ class _CropScreenState extends State<CropScreen> {
                       if (_isEditMode) {
                         setState(() {
                           _editRotation = (_editRotation + 90) % 360;
+                          _editCorners = _editCorners.rotate90Clockwise();
                         });
                       } else {
                         session!.rotateDraft(_currentIndex);
@@ -334,6 +361,7 @@ class _CropScreenState extends State<CropScreen> {
           ),
         ],
       ),
+    ),
     );
   }
 }

@@ -5,27 +5,34 @@ import 'package:uuid/uuid.dart';
 import '../models/scan_models.dart';
 
 class DatabaseService {
-  DatabaseService({DatabaseFactory? databaseFactory, this.customPath})
-      : _customFactory = databaseFactory;
-
-  final DatabaseFactory? _customFactory;
-  final String? customPath;
   final Uuid _uuid = const Uuid();
 
   Database? _db;
+  Future<Database>? _openingFuture;
 
   Future<Database> get database async {
     if (_db != null && _db!.isOpen) return _db!;
-    final factory = _customFactory ?? databaseFactory;
-    final dbPath = customPath ?? p.join(await getDatabasesPath(), 'camscan.db');
-    _db = await factory.openDatabase(
+    _openingFuture ??= _open();
+    try {
+      _db = await _openingFuture!;
+      return _db!;
+    } catch (_) {
+      _openingFuture = null;
+      rethrow;
+    }
+  }
+
+  Future<Database> _open() async {
+    final dbPath = p.join(await getDatabasesPath(), 'leafscan.db');
+    return openDatabase(
       dbPath,
-      options: OpenDatabaseOptions(
-        version: 1,
-        onConfigure: (db) async {
-          await db.execute('PRAGMA foreign_keys = ON');
-        },
-        onCreate: (db, version) async {
+      version: 1,
+      onConfigure: (db) async {
+        await db.execute('PRAGMA foreign_keys = ON');
+        await db.execute('PRAGMA journal_mode = WAL');
+        await db.execute('PRAGMA synchronous = NORMAL');
+      },
+      onCreate: (db, version) async {
           await db.execute('''
             CREATE TABLE folders (
               id TEXT PRIMARY KEY,
@@ -62,13 +69,12 @@ class DatabaseService {
           await db.execute(
             'CREATE INDEX idx_pages_doc_order ON pages(document_id, page_index)',
           );
-        },
-      ),
+      },
     );
-    return _db!;
   }
 
   Future<void> close() async {
+    _openingFuture = null;
     await _db?.close();
     _db = null;
   }
@@ -213,16 +219,6 @@ class DatabaseService {
         'folder_id': folderId,
         'updated_at': DateTime.now().millisecondsSinceEpoch,
       },
-      where: 'id = ?',
-      whereArgs: [docId],
-    );
-  }
-
-  Future<void> touchDocument(String docId) async {
-    final db = await database;
-    await db.update(
-      'documents',
-      {'updated_at': DateTime.now().millisecondsSinceEpoch},
       where: 'id = ?',
       whereArgs: [docId],
     );

@@ -115,7 +115,6 @@ class _QuadPainter extends CustomPainter {
       ..lineTo(points[3].dx, points[3].dy)
       ..close();
 
-    // Dim area outside the quad within image bounds
     final outerPath = Path()..addRect(imageRect);
     final maskPath = Path.combine(PathOperation.difference, outerPath, quadPath);
     canvas.drawPath(
@@ -123,7 +122,6 @@ class _QuadPainter extends CustomPainter {
       Paint()..color = Colors.black.withValues(alpha: 0.45),
     );
 
-    // Draw crisp border edges
     canvas.drawPath(
       quadPath,
       Paint()

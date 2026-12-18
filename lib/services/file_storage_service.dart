@@ -32,19 +32,54 @@ class FileStorageService {
 
   Future<String> tempPreviewPath(String pageId, String suffix) async {
     final temp = await getTemporaryDirectory();
-    final dir = Directory(p.join(temp.path, 'camscan_previews'));
+    final dir = Directory(p.join(temp.path, 'leafscan_previews'));
     if (!await dir.exists()) {
       await dir.create(recursive: true);
     }
     return p.join(dir.path, '${pageId}_$suffix.jpg');
   }
 
-  Future<String> exportPdfPath(String title) async {
+  Future<void> clearTempPreviews() async {
     final temp = await getTemporaryDirectory();
-    final dir = Directory(p.join(temp.path, 'camscan_exports'));
-    if (!await dir.exists()) {
-      await dir.create(recursive: true);
+    final dir = Directory(p.join(temp.path, 'leafscan_previews'));
+    if (await dir.exists()) {
+      await dir.delete(recursive: true);
     }
+  }
+
+  Future<void> clearTempExports() async {
+    final temp = await getTemporaryDirectory();
+    final dir = Directory(p.join(temp.path, 'leafscan_exports'));
+    if (await dir.exists()) {
+      await dir.delete(recursive: true);
+    }
+  }
+
+  Future<void> clearAllTempCaches() async {
+    await clearTempPreviews();
+    await clearTempExports();
+  }
+
+  Future<void> _pruneOldExports({int keepLatest = 2}) async {
+    final temp = await getTemporaryDirectory();
+    final dir = Directory(p.join(temp.path, 'leafscan_exports'));
+    if (!await dir.exists()) return;
+    final files = dir.listSync().whereType<File>().toList()
+      ..sort(
+        (a, b) => b.statSync().modified.compareTo(a.statSync().modified),
+      );
+    for (var i = keepLatest; i < files.length; i++) {
+      try {
+        await files[i].delete();
+      } catch (_) {}
+    }
+  }
+
+  Future<String> exportPdfPath(String title) async {
+    await _pruneOldExports();
+    final temp = await getTemporaryDirectory();
+    final dir = Directory(p.join(temp.path, 'leafscan_exports'));
+    await dir.create(recursive: true);
     final sanitized = title
         .replaceAll(RegExp(r'[\\/:*?"<>|]'), '_')
         .replaceAll(RegExp(r'\s+'), '_')

@@ -42,10 +42,10 @@ class ScanSessionProvider extends ChangeNotifier {
 
   List<DraftScanPage> get drafts => List.unmodifiable(_drafts);
   bool get isSaving => _isSaving;
-  bool get hasDrafts => _drafts.isNotEmpty;
 
   void clear() {
     _drafts.clear();
+    storage.clearTempPreviews();
     notifyListeners();
   }
 
@@ -79,6 +79,7 @@ class ScanSessionProvider extends ChangeNotifier {
   void rotateDraft(int index) {
     if (index < 0 || index >= _drafts.length) return;
     _drafts[index].rotationDeg = (_drafts[index].rotationDeg + 90) % 360;
+    _drafts[index].corners = _drafts[index].corners.rotate90Clockwise();
     _drafts[index].previewPath = null;
     notifyListeners();
   }
@@ -90,22 +91,33 @@ class ScanSessionProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  void applyFilterToAll(FilterType filter) {
-    for (final d in _drafts) {
+  void applyFilterToAll(FilterType filter, {int? keepPreviewIndex}) {
+    for (var i = 0; i < _drafts.length; i++) {
+      final d = _drafts[i];
+      final keepCurrent = i == keepPreviewIndex && d.filterType == filter;
       d.filterType = filter;
-      d.previewPath = null;
+      if (!keepCurrent) {
+        if (d.previewPath != null) {
+          storage.deleteFileIfExists(d.previewPath!);
+        }
+        d.previewPath = null;
+      }
     }
     notifyListeners();
   }
 
   void removeDraft(int index) {
     if (index < 0 || index >= _drafts.length) return;
-    _drafts.removeAt(index);
+    final removed = _drafts.removeAt(index);
+    if (removed.previewPath != null) {
+      storage.deleteFileIfExists(removed.previewPath!);
+    }
     notifyListeners();
   }
 
   Future<String> renderDraftPreview(int index) async {
     final draft = _drafts[index];
+    final previousPreview = draft.previewPath;
     final suffix =
         '${draft.filterType.name}_${draft.rotationDeg}_${DateTime.now().millisecondsSinceEpoch}';
     final outPath = await storage.tempPreviewPath(draft.tempId, suffix);
@@ -119,6 +131,9 @@ class ScanSessionProvider extends ChangeNotifier {
       maxOutputSide: 1400,
     );
     draft.previewPath = outPath;
+    if (previousPreview != null && previousPreview != outPath) {
+      await storage.deleteFileIfExists(previousPreview);
+    }
     notifyListeners();
     return outPath;
   }
@@ -183,6 +198,7 @@ class ScanSessionProvider extends ChangeNotifier {
       }
 
       _drafts.clear();
+      await storage.clearTempPreviews();
       return docId;
     } finally {
       _isSaving = false;

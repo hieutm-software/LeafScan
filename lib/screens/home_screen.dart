@@ -25,11 +25,13 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   final TextEditingController _searchController = TextEditingController();
   final ImagePicker _picker = ImagePicker();
+  bool _isExporting = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      context.read<FileStorageService>().clearAllTempCaches();
       context.read<LibraryProvider>().loadAll();
     });
   }
@@ -52,6 +54,7 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
     if (!mounted) return;
+    if (savedDocId == null) session.clear();
     await context.read<LibraryProvider>().refreshDocuments();
     if (savedDocId != null && mounted) {
       await _openDocument(savedDocId);
@@ -78,6 +81,7 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
     if (!mounted) return;
+    if (savedDocId == null) session.clear();
     await context.read<LibraryProvider>().refreshDocuments();
     if (savedDocId != null && mounted) {
       await _openDocument(savedDocId);
@@ -98,29 +102,33 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _showCreateFolderDialog() async {
     final controller = TextEditingController();
-    final name = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Tạo thư mục mới'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(hintText: 'VD: Hóa đơn, Hợp đồng...'),
+    try {
+      final name = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Tạo thư mục mới'),
+          content: TextField(
+            controller: controller,
+            autofocus: true,
+            decoration: const InputDecoration(hintText: 'VD: Hóa đơn, Hợp đồng...'),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Hủy'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, controller.text.trim()),
+              child: const Text('Tạo'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Hủy'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, controller.text.trim()),
-            child: const Text('Tạo'),
-          ),
-        ],
-      ),
-    );
-    if (name != null && name.isNotEmpty && mounted) {
-      await context.read<LibraryProvider>().createFolder(name);
+      );
+      if (name != null && name.isNotEmpty && mounted) {
+        await context.read<LibraryProvider>().createFolder(name);
+      }
+    } finally {
+      controller.dispose();
     }
   }
 
@@ -138,25 +146,30 @@ class _HomeScreenState extends State<HomeScreen> {
               onTap: () async {
                 Navigator.pop(ctx);
                 final ctrl = TextEditingController(text: folder.name);
-                final newName = await showDialog<String>(
-                  context: context,
-                  builder: (dCtx) => AlertDialog(
-                    title: const Text('Đổi tên thư mục'),
-                    content: TextField(controller: ctrl, autofocus: true),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(dCtx),
-                        child: const Text('Hủy'),
-                      ),
-                      FilledButton(
-                        onPressed: () => Navigator.pop(dCtx, ctrl.text.trim()),
-                        child: const Text('Lưu'),
-                      ),
-                    ],
-                  ),
-                );
-                if (newName != null && newName.isNotEmpty) {
-                  await lib.renameFolder(folder.id, newName);
+                try {
+                  final newName = await showDialog<String>(
+                    context: context,
+                    builder: (dCtx) => AlertDialog(
+                      title: const Text('Đổi tên thư mục'),
+                      content: TextField(controller: ctrl, autofocus: true),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(dCtx),
+                          child: const Text('Hủy'),
+                        ),
+                        FilledButton(
+                          onPressed: () =>
+                              Navigator.pop(dCtx, ctrl.text.trim()),
+                          child: const Text('Lưu'),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (newName != null && newName.isNotEmpty) {
+                    await lib.renameFolder(folder.id, newName);
+                  }
+                } finally {
+                  ctrl.dispose();
                 }
               },
             ),
@@ -168,7 +181,31 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               onTap: () async {
                 Navigator.pop(ctx);
-                await lib.deleteFolder(folder.id);
+                final ok = await showDialog<bool>(
+                  context: context,
+                  builder: (dCtx) => AlertDialog(
+                    title: const Text('Xóa thư mục?'),
+                    content: Text(
+                      'Xóa thư mục "${folder.name}"? Các tài liệu bên trong vẫn được giữ lại ở mục Tất cả.',
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(dCtx, false),
+                        child: const Text('Hủy'),
+                      ),
+                      FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: Colors.red,
+                        ),
+                        onPressed: () => Navigator.pop(dCtx, true),
+                        child: const Text('Xóa'),
+                      ),
+                    ],
+                  ),
+                );
+                if (ok == true) {
+                  await lib.deleteFolder(folder.id);
+                }
               },
             ),
           ],
@@ -179,25 +216,29 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _renameDocument(ScanDocument doc) async {
     final ctrl = TextEditingController(text: doc.title);
-    final newTitle = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Đổi tên tài liệu'),
-        content: TextField(controller: ctrl, autofocus: true),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Hủy'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-            child: const Text('Lưu'),
-          ),
-        ],
-      ),
-    );
-    if (newTitle != null && newTitle.isNotEmpty && mounted) {
-      await context.read<LibraryProvider>().renameDocument(doc.id, newTitle);
+    try {
+      final newTitle = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Đổi tên tài liệu'),
+          content: TextField(controller: ctrl, autofocus: true),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Hủy'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+              child: const Text('Lưu'),
+            ),
+          ],
+        ),
+      );
+      if (newTitle != null && newTitle.isNotEmpty && mounted) {
+        await context.read<LibraryProvider>().renameDocument(doc.id, newTitle);
+      }
+    } finally {
+      ctrl.dispose();
     }
   }
 
@@ -243,6 +284,8 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _quickExportPdf(ScanDocument doc) async {
+    if (_isExporting) return;
+    _isExporting = true;
     final lib = context.read<LibraryProvider>();
     final pdfService = context.read<PdfService>();
     final storage = context.read<FileStorageService>();
@@ -263,6 +306,8 @@ class _HomeScreenState extends State<HomeScreen> {
           SnackBar(content: Text('Lỗi xuất PDF: $e')),
         );
       }
+    } finally {
+      _isExporting = false;
     }
   }
 
@@ -321,7 +366,6 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       body: Column(
         children: [
-          // Search Bar
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
             child: TextField(
@@ -344,7 +388,6 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
 
-          // Folder Chips
           SizedBox(
             height: 46,
             child: ListView(
@@ -382,7 +425,6 @@ class _HomeScreenState extends State<HomeScreen> {
 
           const SizedBox(height: 6),
 
-          // Document List
           Expanded(
             child: lib.isLoading
                 ? const Center(child: CircularProgressIndicator())
@@ -499,6 +541,9 @@ class _DocumentCard extends StatelessWidget {
                   child: hasCover
                       ? Image.file(
                           coverFile,
+                          key: ValueKey(
+                            '${doc.id}_${doc.updatedAt.millisecondsSinceEpoch}',
+                          ),
                           fit: BoxFit.cover,
                           cacheWidth: 180,
                         )

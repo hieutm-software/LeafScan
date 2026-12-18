@@ -6,8 +6,16 @@ import 'opencv_processor.dart';
 class ScannerIsolate {
   const ScannerIsolate._();
 
-  static Future<QuadCorners> detectCorners(String rawPath) {
-    return Isolate.run(() => OpenCvProcessor.detectDocumentCorners(rawPath));
+  static Future<QuadCorners> detectCorners(
+    String rawPath, {
+    int rotationDeg = 0,
+  }) {
+    return Isolate.run(
+      () => OpenCvProcessor.detectDocumentCorners(
+        rawPath,
+        rotationDeg: rotationDeg,
+      ),
+    );
   }
 
   static Future<String> processPage({
@@ -17,7 +25,7 @@ class ScannerIsolate {
     required FilterType filter,
     int rotationDeg = 0,
     int jpegQuality = 90,
-    int maxOutputSide = 2200,
+    int maxOutputSide = 2400,
   }) {
     final cornersJson = corners.toJsonString();
     final filterName = filter.name;

@@ -8,48 +8,39 @@ class OutputDimensions {
   final int height;
 }
 
-/// Orders 4 arbitrary points into canonical [topLeft, topRight, bottomRight, bottomLeft].
+/// Orders 4 arbitrary points into distinct canonical [topLeft, topRight, bottomRight, bottomLeft].
 QuadCorners orderCorners(List<Point2D> points) {
   if (points.length != 4) {
     return QuadCorners.defaultQuad;
   }
 
-  Point2D tl = points.first;
-  Point2D br = points.first;
-  Point2D tr = points.first;
-  Point2D bl = points.first;
+  final cx = points.fold<double>(0, (s, p) => s + p.x) / 4.0;
+  final cy = points.fold<double>(0, (s, p) => s + p.y) / 4.0;
 
+  // Sort clockwise around centroid in screen coordinates (x right, y down)
+  final sorted = List<Point2D>.from(points)
+    ..sort((a, b) {
+      final angA = math.atan2(a.y - cy, a.x - cx);
+      final angB = math.atan2(b.y - cy, b.x - cx);
+      return angA.compareTo(angB);
+    });
+
+  // Rotate cyclic order so the point with minimum (x + y) is topLeft
+  var tlIndex = 0;
   var minSum = double.infinity;
-  var maxSum = double.negativeInfinity;
-  var minDiff = double.infinity;
-  var maxDiff = double.negativeInfinity;
-
-  for (final pt in points) {
-    final sum = pt.x + pt.y;
-    final diff = pt.y - pt.x;
+  for (var i = 0; i < 4; i++) {
+    final sum = sorted[i].x + sorted[i].y;
     if (sum < minSum) {
       minSum = sum;
-      tl = pt;
-    }
-    if (sum > maxSum) {
-      maxSum = sum;
-      br = pt;
-    }
-    if (diff < minDiff) {
-      minDiff = diff;
-      tr = pt;
-    }
-    if (diff > maxDiff) {
-      maxDiff = diff;
-      bl = pt;
+      tlIndex = i;
     }
   }
 
   return QuadCorners(
-    topLeft: tl.clamped(),
-    topRight: tr.clamped(),
-    bottomRight: br.clamped(),
-    bottomLeft: bl.clamped(),
+    topLeft: sorted[tlIndex].clamped(),
+    topRight: sorted[(tlIndex + 1) % 4].clamped(),
+    bottomRight: sorted[(tlIndex + 2) % 4].clamped(),
+    bottomLeft: sorted[(tlIndex + 3) % 4].clamped(),
   );
 }
 
@@ -58,7 +49,7 @@ OutputDimensions computeOutputSize(
   QuadCorners corners,
   int imageWidth,
   int imageHeight, {
-  int maxSide = 2200,
+  int maxSide = 2400,
   int minSide = 200,
 }) {
   double dist(Point2D a, Point2D b) {
@@ -75,21 +66,31 @@ OutputDimensions computeOutputSize(
   var w = math.max(topWidth, bottomWidth);
   var h = math.max(leftHeight, rightHeight);
 
-  if (w < minSide || h < minSide) {
+  if (w < 1 || h < 1) {
     return OutputDimensions(
       math.max(minSide, imageWidth.clamp(minSide, maxSide)),
       math.max(minSide, imageHeight.clamp(minSide, maxSide)),
     );
   }
 
-  final longest = math.max(w, h);
-  if (longest > maxSide) {
-    final scale = maxSide / longest;
-    w *= scale;
-    h *= scale;
+  final shortest = math.min(w, h);
+  if (shortest < minSide) {
+    final upScale = minSide / shortest;
+    w *= upScale;
+    h *= upScale;
   }
 
-  return OutputDimensions(w.round(), h.round());
+  final longest = math.max(w, h);
+  if (longest > maxSide) {
+    final downScale = maxSide / longest;
+    w *= downScale;
+    h *= downScale;
+  }
+
+  return OutputDimensions(
+    math.max(1, w.round()),
+    math.max(1, h.round()),
+  );
 }
 
 /// Computes normalized polygon area using the shoelace formula (0.0 .. 1.0).

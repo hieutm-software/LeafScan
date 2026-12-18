@@ -1,0 +1,6 @@
+-dontwarn com.google.android.play.core.**
+-keep class io.flutter.** { *; }
+-keep class com.tekartik.sqflite.** { *; }
+-keep class com.crazecoder.openfile.** { *; }
+-keep class dev.fluttercommunity.plus.share.** { *; }
+-keep class net.nfet.flutter.printing.** { *; }

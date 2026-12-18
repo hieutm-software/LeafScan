@@ -53,38 +53,43 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
   Future<void> _renameDocument() async {
     if (_doc == null) return;
     final ctrl = TextEditingController(text: _doc!.title);
-    final title = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Đổi tên tài liệu'),
-        content: TextField(controller: ctrl, autofocus: true),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Hủy'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-            child: const Text('Lưu'),
-          ),
-        ],
-      ),
-    );
-    if (title != null && title.isNotEmpty && mounted) {
-      await context.read<DatabaseService>().renameDocument(_doc!.id, title);
-      await _load();
+    try {
+      final title = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Đổi tên tài liệu'),
+          content: TextField(controller: ctrl, autofocus: true),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Hủy'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+              child: const Text('Lưu'),
+            ),
+          ],
+        ),
+      );
+      if (title != null && title.isNotEmpty && mounted) {
+        await context.read<DatabaseService>().renameDocument(_doc!.id, title);
+        await _load();
+      }
+    } finally {
+      ctrl.dispose();
     }
   }
 
   Future<void> _addPagesViaCamera() async {
     final session = context.read<ScanSessionProvider>();
     session.clear();
-    await Navigator.push(
+    final savedDocId = await Navigator.push<String>(
       context,
       MaterialPageRoute(
         builder: (_) => CameraScreen(existingDocId: widget.documentId),
       ),
     );
+    if (savedDocId == null) session.clear();
     if (mounted) await _load();
   }
 
@@ -97,12 +102,13 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
       await session.addImage(img.path);
     }
     if (!mounted) return;
-    await Navigator.push(
+    final savedDocId = await Navigator.push<String>(
       context,
       MaterialPageRoute(
         builder: (_) => CropScreen.session(existingDocId: widget.documentId),
       ),
     );
+    if (savedDocId == null) session.clear();
     if (mounted) await _load();
   }
 
@@ -116,7 +122,9 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
         filter: updatedPage.filterType,
         rotationDeg: updatedPage.rotationDeg,
       );
-      await FileImage(File(updatedPage.processedPath)).evict();
+      final fileImage = FileImage(File(updatedPage.processedPath));
+      await fileImage.evict();
+      await ResizeImage.resizeIfNeeded(180, null, fileImage).evict();
       if (!mounted) return;
       await context.read<DatabaseService>().updatePage(updatedPage);
       _imageVersion++;
@@ -171,13 +179,59 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
     }
   }
 
-  Future<void> _deletePage(ScanPage page) async {
+  Future<void> _deletePage(ScanPage page, int displayIndex) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Xóa trang ${displayIndex + 1}?'),
+        content: const Text('Trang này sẽ bị xóa vĩnh viễn khỏi tài liệu.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Hủy'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Xóa'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+
     final db = context.read<DatabaseService>();
     final storage = context.read<FileStorageService>();
     await db.deletePage(page.id, widget.documentId);
     await storage.deleteFileIfExists(page.rawPath);
     await storage.deleteFileIfExists(page.processedPath);
     await _load();
+  }
+
+  void _openFullScreenPage(ScanPage page, int index) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => Theme(
+          data: AppTheme.darkScanner(),
+          child: Scaffold(
+            backgroundColor: Colors.black,
+            appBar: AppBar(title: Text('Trang ${index + 1}')),
+            body: Center(
+              child: InteractiveViewer(
+                minScale: 1.0,
+                maxScale: 4.0,
+                child: Image.file(
+                  File(page.processedPath),
+                  key: ValueKey('full_${page.id}_$_imageVersion'),
+                  fit: BoxFit.contain,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _onReorderItem(int oldIndex, int newIndex) async {
@@ -231,10 +285,10 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                       child: OutlinedButton.icon(
                         onPressed: () {
                           Navigator.pop(ctx);
-                          _exportPdf(selectedMode, action: 'open');
+                          _exportPdf(selectedMode, action: 'preview');
                         },
-                        icon: const Icon(Icons.open_in_new_rounded),
-                        label: const Text('Mở PDF'),
+                        icon: const Icon(Icons.visibility_outlined),
+                        label: const Text('Xem / Lưu PDF'),
                       ),
                     ),
                     const SizedBox(width: 10),
@@ -249,10 +303,22 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                           _exportPdf(selectedMode, action: 'share');
                         },
                         icon: const Icon(Icons.share_rounded),
-                        label: const Text('Chia sẻ'),
+                        label: const Text('Chia sẻ PDF'),
                       ),
                     ),
                   ],
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: TextButton.icon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _exportPdf(selectedMode, action: 'open');
+                    },
+                    icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                    label: const Text('Mở bằng ứng dụng PDF khác'),
+                  ),
                 ),
               ],
             ),
@@ -277,8 +343,10 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
       );
       if (action == 'share') {
         await pdfService.sharePdf(file, subject: _doc!.title);
+      } else if (action == 'preview') {
+        await pdfService.printPdf(file, _doc!.title);
       } else {
-        await pdfService.openPdf(file);
+        await pdfService.openPdf(file, title: _doc!.title);
       }
     } catch (e) {
       if (mounted) {
@@ -357,15 +425,18 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                           ],
                         ),
                         const SizedBox(height: 8),
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(8),
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxHeight: 360),
-                            child: Center(
-                              child: Image.file(
-                                File(page.processedPath),
-                                key: ValueKey('${page.id}_$_imageVersion'),
-                                fit: BoxFit.contain,
+                        GestureDetector(
+                          onTap: () => _openFullScreenPage(page, i),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxHeight: 360),
+                              child: Center(
+                                child: Image.file(
+                                  File(page.processedPath),
+                                  key: ValueKey('${page.id}_$_imageVersion'),
+                                  fit: BoxFit.contain,
+                                ),
                               ),
                             ),
                           ),
@@ -388,6 +459,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                               onPressed: () => _reprocessPage(
                                 page.copyWith(
                                   rotationDeg: (page.rotationDeg + 90) % 360,
+                                  corners: page.corners.rotate90Clockwise(),
                                 ),
                               ),
                               icon: const Icon(
@@ -403,7 +475,7 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
                                 color: Colors.red,
                                 size: 20,
                               ),
-                              onPressed: () => _deletePage(page),
+                              onPressed: () => _deletePage(page, i),
                             ),
                           ],
                         ),
@@ -424,26 +496,35 @@ class _DocumentDetailScreenState extends State<DocumentDetailScreen> {
       ),
       bottomNavigationBar: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
           child: Row(
             children: [
+              IconButton.outlined(
+                tooltip: 'Thêm ảnh từ thư viện',
+                onPressed: _addPagesViaGallery,
+                icon: const Icon(Icons.photo_library_outlined),
+              ),
+              const SizedBox(width: 8),
               Expanded(
                 child: OutlinedButton.icon(
-                  onPressed: _addPagesViaGallery,
-                  icon: const Icon(Icons.photo_library_outlined),
-                  label: const Text('Thêm ảnh'),
+                  onPressed: _addPagesViaCamera,
+                  icon: const Icon(Icons.add_a_photo_outlined, size: 18),
+                  label: const Text('Chụp thêm'),
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
               Expanded(
                 child: FilledButton.icon(
                   style: FilledButton.styleFrom(
-                    backgroundColor: AppTheme.navy,
-                    foregroundColor: Colors.white,
+                    backgroundColor: AppTheme.teal,
+                    foregroundColor: AppTheme.navy,
                   ),
-                  onPressed: _addPagesViaCamera,
-                  icon: const Icon(Icons.add_a_photo_outlined),
-                  label: const Text('Chụp thêm'),
+                  onPressed: _pages.isEmpty ? null : _showExportSheet,
+                  icon: const Icon(Icons.picture_as_pdf_rounded, size: 18),
+                  label: const Text(
+                    'Xuất PDF',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
                 ),
               ),
             ],

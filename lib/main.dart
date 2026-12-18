@@ -19,20 +19,25 @@ class LeafScanApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final db = DatabaseService();
-    final storage = FileStorageService();
-    const pdfService = PdfService();
-
     return MultiProvider(
       providers: [
-        Provider<DatabaseService>.value(value: db),
-        Provider<FileStorageService>.value(value: storage),
-        Provider<PdfService>.value(value: pdfService),
+        Provider<DatabaseService>(
+          create: (_) => DatabaseService(),
+          dispose: (_, db) => db.close(),
+        ),
+        Provider<FileStorageService>(create: (_) => FileStorageService()),
+        Provider<PdfService>(create: (_) => const PdfService()),
         ChangeNotifierProvider(
-          create: (_) => LibraryProvider(db: db, storage: storage),
+          create: (ctx) => LibraryProvider(
+            db: ctx.read<DatabaseService>(),
+            storage: ctx.read<FileStorageService>(),
+          ),
         ),
         ChangeNotifierProvider(
-          create: (_) => ScanSessionProvider(db: db, storage: storage),
+          create: (ctx) => ScanSessionProvider(
+            db: ctx.read<DatabaseService>(),
+            storage: ctx.read<FileStorageService>(),
+          ),
         ),
       ],
       child: MaterialApp(

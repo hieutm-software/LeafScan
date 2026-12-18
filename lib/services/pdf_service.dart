@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:open_filex/open_filex.dart';
@@ -18,15 +19,24 @@ enum PdfPageMode {
 class PdfService {
   const PdfService();
 
-  Future<Uint8List> generatePdfBytes({
-    required List<Uint8List> images,
-    PdfPageMode mode = PdfPageMode.a4,
-    String title = 'LeafScan Document',
+  static Future<Uint8List> _buildPdfBytes({
+    required List<String> imagePaths,
+    required String modeName,
+    required String title,
   }) async {
+    final mode = PdfPageMode.values.firstWhere(
+      (m) => m.name == modeName,
+      orElse: () => PdfPageMode.a4,
+    );
     final doc = pw.Document(title: title, creator: 'LeafScan Offline');
+    var addedPages = 0;
 
-    for (final bytes in images) {
+    for (final path in imagePaths) {
+      final file = File(path);
+      if (!await file.exists()) continue;
+      final bytes = await file.readAsBytes();
       final image = pw.MemoryImage(bytes);
+      addedPages++;
 
       if (mode == PdfPageMode.a4) {
         doc.addPage(
@@ -41,7 +51,6 @@ class PdfService {
       } else {
         final w = (image.width ?? 595).toDouble();
         final h = (image.height ?? 842).toDouble();
-        // Scale down to standard 72dpi PDF points while preserving aspect ratio
         const targetWidth = 595.0;
         final ratio = w > 0 ? targetWidth / w : 1.0;
         final format = PdfPageFormat(
@@ -58,6 +67,10 @@ class PdfService {
       }
     }
 
+    if (addedPages == 0) {
+      throw StateError('Không có trang ảnh hợp lệ để xuất PDF.');
+    }
+
     return doc.save();
   }
 
@@ -67,21 +80,15 @@ class PdfService {
     required String outputPath,
     PdfPageMode mode = PdfPageMode.a4,
   }) async {
-    final bytesList = <Uint8List>[];
-    for (final path in imagePaths) {
-      final file = File(path);
-      if (await file.exists()) {
-        bytesList.add(await file.readAsBytes());
-      }
-    }
-    if (bytesList.isEmpty) {
-      throw StateError('Không có trang ảnh hợp lệ để xuất PDF.');
-    }
+    final paths = List<String>.from(imagePaths);
+    final modeName = mode.name;
 
-    final pdfBytes = await generatePdfBytes(
-      images: bytesList,
-      mode: mode,
-      title: title,
+    final pdfBytes = await Isolate.run(
+      () => _buildPdfBytes(
+        imagePaths: paths,
+        modeName: modeName,
+        title: title,
+      ),
     );
     final outFile = File(outputPath);
     await outFile.writeAsBytes(pdfBytes, flush: true);
@@ -97,8 +104,11 @@ class PdfService {
     );
   }
 
-  Future<void> openPdf(File pdfFile) async {
-    await OpenFilex.open(pdfFile.path);
+  Future<void> openPdf(File pdfFile, {String? title}) async {
+    final result = await OpenFilex.open(pdfFile.path);
+    if (result.type != ResultType.done) {
+      await printPdf(pdfFile, title ?? 'LeafScan Document');
+    }
   }
 
   Future<void> printPdf(File pdfFile, String title) async {
